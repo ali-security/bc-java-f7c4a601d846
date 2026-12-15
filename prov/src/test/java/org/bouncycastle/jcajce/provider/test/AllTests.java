@@ -17,6 +17,7 @@ public class AllTests
         TestSuite suite = new TestSuite("JCAJCE Provider Tests");
         
         suite.addTestSuite(PrivateConstructorTest.class);
+        suite.addTestSuite(CRLNestingDepthTest.class);
 
         return suite;
     }
