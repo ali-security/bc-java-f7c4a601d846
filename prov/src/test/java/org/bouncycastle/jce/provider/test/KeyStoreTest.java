@@ -42,6 +42,8 @@ import org.bouncycastle.x509.X509V3CertificateGenerator;
 public class KeyStoreTest
     extends SimpleTest
 {
+    private static final String BKS_ENABLE_V1 = "org.bouncycastle.bks.enable_v1";
+
     static char[]   passwd = { 'h', 'e', 'l', 'l', 'o', ' ', 'w', 'o', 'r', 'l', 'd' };
 
     byte[] v1BKS = Base64.decode(
@@ -322,6 +324,85 @@ public class KeyStoreTest
         cert.verify(pubKey);
     }
 
+    // CVE-2026-59651: the default BKS keystore must refuse to load a legacy version 0/1 store
+    // (which derives a 16-bit, brute-forceable HMAC integrity key) unless the caller has explicitly
+    // opted in via org.bouncycastle.bks.enable_v1. The test harness sets that system property, so
+    // it is cleared around the load to exercise the default behaviour.
+    private void v1RejectedByDefaultTest()
+        throws Exception
+    {
+        String old = System.getProperty(BKS_ENABLE_V1);
+        System.clearProperty(BKS_ENABLE_V1);
+        try
+        {
+            KeyStore ks = KeyStore.getInstance("BKS", "BC");
+
+            ks.load(new ByteArrayInputStream(v1BKS), oldStorePass);
+
+            fail("default BKS loaded a version 1 store without " + BKS_ENABLE_V1);
+        }
+        catch (IOException e)
+        {
+            if (!e.getMessage().startsWith("BKS version 1 keystore not supported"))
+            {
+                fail("unexpected exception: " + e.getMessage());
+            }
+        }
+        finally
+        {
+            restoreProperty(BKS_ENABLE_V1, old);
+        }
+    }
+
+    // Version 0 stores share the weak legacy HMAC key derivation with version 1 and the version
+    // field is not covered by the MAC, so relabelling a store as version 0 must be refused by
+    // default as well, while the current version 2 format must still load with the opt-in off.
+    private void legacyVersionDowngradeTest()
+        throws Exception
+    {
+        byte[] v0BKS = (byte[])v1BKS.clone();
+        v0BKS[3] = 0;   // big-endian version int at the start of the store
+
+        String old = System.getProperty(BKS_ENABLE_V1);
+        System.clearProperty(BKS_ENABLE_V1);
+        try
+        {
+            try
+            {
+                KeyStore ks = KeyStore.getInstance("BKS", "BC");
+
+                ks.load(new ByteArrayInputStream(v0BKS), oldStorePass);
+
+                fail("default BKS loaded a version 0 store without " + BKS_ENABLE_V1);
+            }
+            catch (IOException e)
+            {
+                if (!e.getMessage().startsWith("BKS version 1 keystore not supported"))
+                {
+                    fail("unexpected exception: " + e.getMessage());
+                }
+            }
+
+            checkStore(KeyStore.getInstance("BKS", "BC"), v2BKS);
+        }
+        finally
+        {
+            restoreProperty(BKS_ENABLE_V1, old);
+        }
+    }
+
+    private static void restoreProperty(String name, String old)
+    {
+        if (old == null)
+        {
+            System.clearProperty(name);
+        }
+        else
+        {
+            System.setProperty(name, old);
+        }
+    }
+
     private void oldStoreTest()
         throws Exception
     {
@@ -412,6 +493,8 @@ public class KeyStoreTest
         keyStoreTest("BKS-V1");
         ecStoreTest("BKS");
         oldStoreTest();
+        v1RejectedByDefaultTest();
+        legacyVersionDowngradeTest();
         checkException();
         checkOversizedEntryRejected();
         checkLargeEntryStreamed();
@@ -531,6 +614,7 @@ public class KeyStoreTest
     public static void main(
         String[]    args)
     {
+        System.setProperty("org.bouncycastle.bks.enable_v1", "true");
         Security.addProvider(new BouncyCastleProvider());
 
         runTest(new KeyStoreTest());

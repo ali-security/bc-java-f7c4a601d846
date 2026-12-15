@@ -40,6 +40,16 @@ public class AllTests
     {
         TestSuite suite = new TestSuite("JCE Tests");
         
+        // KeyStoreTest also covers the legacy BKS-V1 type, which is only registered (and only
+        // loads version 0/1 stores) when this property is set.
+        System.setProperty("org.bouncycastle.bks.enable_v1", "true");
+
+        if (Security.getProvider("BC") != null && Security.getProvider("BC").getService("KeyStore", "BKS-V1") == null)
+        {
+            // BC was registered before the property was set, so BKS-V1 is missing - re-register.
+            Security.removeProvider("BC");
+        }
+
         if (Security.getProvider("BC") == null)
         {
             Security.addProvider(new BouncyCastleProvider());  
