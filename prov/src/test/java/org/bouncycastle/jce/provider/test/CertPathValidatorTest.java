@@ -262,6 +262,9 @@ public class CertPathValidatorTest
         CertPathValidator cpv = CertPathValidator.getInstance("PKIX","BC");
         PKIXParameters param = new PKIXParameters(trust);
         param.setRevocationEnabled(false);
+        // seal: fixture chain expired (suvaEE 2016-08-03, suvaRoot1/suvaEmail1 2024-05-07);
+        // validate at a date inside every certificate's validity window instead of "now".
+        param.setDate(new Date(ee.getNotBefore().getTime() + 60 * 60 * 1000));
 
         CertPath cp = cf.generateCertPath(certchain);
 
