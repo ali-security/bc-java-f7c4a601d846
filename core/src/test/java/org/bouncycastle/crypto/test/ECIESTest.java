@@ -415,10 +415,94 @@ public class ECIESTest
     }
 
 
+    // Regression for CVE-2016-1000345: in block cipher mode the padding of the decrypted message
+    // must not be checked before the MAC. If cipher.doFinal() runs first, a corrupted ciphertext
+    // fails with a padding error while a corrupted tag fails with a MAC error, giving an attacker
+    // a padding oracle. Every corruption must now be rejected by the MAC check alone.
+    private void doCorruptedPaddingTest(byte[] iv)
+        throws Exception
+    {
+        BigInteger n = new BigInteger("6277101735386680763835789423176059013767194773182842284081");
+
+        ECCurve.Fp curve = new ECCurve.Fp(
+            new BigInteger("6277101735386680763835789423207666416083908700390324961279"), // q
+            new BigInteger("fffffffffffffffffffffffffffffffefffffffffffffffc", 16), // a
+            new BigInteger("64210519e59c80e70fa7e9ab72243049feb8deecc146b9b1", 16), // b
+            n, ECConstants.ONE);
+
+        ECDomainParameters params = new ECDomainParameters(curve,
+                curve.decodePoint(Hex.decode("03188da80eb03090f67cbf20eb43a18800f4ff0afd82ff1012")), n);
+
+        ECPrivateKeyParameters priKey = new ECPrivateKeyParameters(
+            new BigInteger("651056770906015076056810763456358567190100156695615665659"), params);
+        ECPublicKeyParameters pubKey = new ECPublicKeyParameters(
+            curve.decodePoint(Hex.decode("0262b12d60690cdcf330babab6e69763b471f994dd702d16a5")), params);
+
+        AsymmetricCipherKeyPair p1 = new AsymmetricCipherKeyPair(pubKey, priKey);
+        AsymmetricCipherKeyPair p2 = new AsymmetricCipherKeyPair(pubKey, priKey);
+
+        IESEngine i1 = new IESEngine(
+                       new ECDHBasicAgreement(),
+                       new KDF2BytesGenerator(new SHA1Digest()),
+                       new HMac(new SHA1Digest()),
+                       new PaddedBufferedBlockCipher(new CBCBlockCipher(new TwofishEngine())));
+        IESEngine i2 = new IESEngine(
+                       new ECDHBasicAgreement(),
+                       new KDF2BytesGenerator(new SHA1Digest()),
+                       new HMac(new SHA1Digest()),
+                       new PaddedBufferedBlockCipher(new CBCBlockCipher(new TwofishEngine())));
+
+        CipherParameters p = new IESWithCipherParameters(
+            new byte[] { 1, 2, 3, 4, 5, 6, 7, 8 }, new byte[] { 8, 7, 6, 5, 4, 3, 2, 1 }, 64, 128);
+
+        if (iv != null)
+        {
+            p = new ParametersWithIV(p, iv);
+        }
+
+        i1.init(true, p1.getPrivate(), p2.getPublic(), p);
+        i2.init(false, p2.getPrivate(), p1.getPublic(), p);
+
+        byte[] message = Hex.decode("1234567890abcdef");
+
+        byte[] out1 = i1.processBlock(message, 0, message.length);
+
+        byte[] tmp = new byte[out1.length];
+        for (int i = 0; i != out1.length; i++)
+        {
+            System.arraycopy(out1, 0, tmp, 0, tmp.length);
+            tmp[i] = (byte)~tmp[i];
+
+            try
+            {
+                i2.processBlock(tmp, 0, tmp.length);
+
+                fail("decrypted corrupted data at offset " + i);
+            }
+            catch (InvalidCipherTextException ex)
+            {
+                if (!"invalid MAC".equals(ex.getMessage()))
+                {
+                    fail("corruption at offset " + i + " not rejected by MAC check: " + ex.getMessage());
+                }
+            }
+        }
+
+        // the original ciphertext must still decrypt after the failed attempts
+        byte[] out2 = i2.processBlock(out1, 0, out1.length);
+
+        if (!areEqual(out2, message))
+        {
+            fail("twofish cipher test failed after corrupted data");
+        }
+    }
+
     public void performTest()
         throws Exception
     {
         doForgeryTest();
+        doCorruptedPaddingTest(null);
+        doCorruptedPaddingTest(TWOFISH_IV);
         doStaticTest(null);
         doStaticTest(TWOFISH_IV);
 
