@@ -30,6 +30,7 @@ import org.bouncycastle.crypto.digests.SHA384Digest;
 import org.bouncycastle.crypto.digests.SHA512Digest;
 import org.bouncycastle.crypto.params.ParametersWithRandom;
 import org.bouncycastle.crypto.signers.HMacDSAKCalculator;
+import org.bouncycastle.util.Arrays;
 
 public class DSASigner
     extends SignatureSpi
@@ -206,10 +207,24 @@ public class DSASigner
         throws IOException
     {
         ASN1Sequence s = (ASN1Sequence)ASN1Primitive.fromByteArray(encoding);
-        return new BigInteger[]{
+        if (s.size() != 2)
+        {
+            throw new IOException("malformed signature");
+        }
+
+        BigInteger[] sig = new BigInteger[]{
             ((ASN1Integer)s.getObjectAt(0)).getValue(),
             ((ASN1Integer)s.getObjectAt(1)).getValue()
         };
+
+        // only accept the DER encoding of the signature - reject alternative BER length
+        // encodings and INTEGERs with redundant leading bytes.
+        if (!Arrays.areEqual(encoding, derEncode(sig[0], sig[1])))
+        {
+            throw new IOException("malformed signature");
+        }
+
+        return sig;
     }
 
     static public class stdDSA
