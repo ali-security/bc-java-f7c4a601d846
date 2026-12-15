@@ -109,7 +109,13 @@ public class DHAgreement
 
         BigInteger peerY = validatePeerValue(pub.getY(), dhParams);
 
-        return peerMessage.modPow(key.getX(), p).multiply(peerY.modPow(privateValue, p)).mod(p);
+        BigInteger result = peerY.modPow(privateValue, p);
+        if (result.compareTo(ONE) == 0)
+        {
+            throw new IllegalStateException("Shared key can't be 1");
+        }
+
+        return peerMessage.modPow(key.getX(), p).multiply(result).mod(p);
     }
 
     private static BigInteger validatePeerValue(BigInteger y, DHParameters dhParams)
