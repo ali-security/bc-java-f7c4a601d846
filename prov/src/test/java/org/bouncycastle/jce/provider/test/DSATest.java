@@ -132,7 +132,8 @@ public class DSATest
         + "9ef41dd424a4e1c8f16967cf3365813fe8786236",
         "303d021c1e41b479ad576905b960fe14eadb91b0ccf34843dab916173bb8c9cd021d00ade65988d237d30f9ef4"
         + "1dd424a4e1c8f16967cf3365813fe87862360000",
-        "3040021c57b10411b54ab248af03d8f2456676ebc6d3db5f1081492ac87e9ca8021d00942b117051d7d9d107fc42cac9c5a36a1fd7f0f8916ccca86cec4ed3040100"
+        "3040021c57b10411b54ab248af03d8f2456676ebc6d3db5f1081492ac87e9ca8021d00942b117051d7d9d107fc42cac9c5a36a1fd7f0f8916ccca86cec4ed3040100",
+        "303e021c57b10411b54ab248af03d8f2456676ebc6d3db5f1081492ac87e9ca802811d00942b117051d7d9d107fc42cac9c5a36a1fd7f0f8916ccca86cec4ed3"
     };
 
     private void testModified()
@@ -163,8 +164,9 @@ public class DSATest
         }
     }
 
-    // The DER encodings the MODIFIED_SIGNATURES were derived from: all but the last one come from a
-    // SHA224withDSA signature on "Hello", the last one comes from a SHA1withDSA ("DSA") signature on "Hello".
+    // The DER encodings the MODIFIED_SIGNATURES were derived from: all but the last two come from a
+    // SHA224withDSA signature on "Hello", the last two come from a SHA1withDSA ("DSA") signature on "Hello".
+    static final int SHA1_DSA_MODIFIED_COUNT = 2;
     static final String SHA224_DSA_SIGNATURE =
         "303d021c1e41b479ad576905b960fe14eadb91b0ccf34843dab916173bb8c9cd021d00ade65988d237d30f9ef4"
         + "1dd424a4e1c8f16967cf3365813fe8786236";
@@ -183,13 +185,16 @@ public class DSATest
         isTrue("valid DSA sig failed to verify", verifyModified(pubKey, "DSA", SHA1_DSA_SIGNATURE));
 
         // alternative BER encodings of a valid signature must not
-        for (int i = 0; i != MODIFIED_SIGNATURES.length - 1; i++)
+        for (int i = 0; i != MODIFIED_SIGNATURES.length - SHA1_DSA_MODIFIED_COUNT; i++)
         {
             isTrue("modified SHA224withDSA sig " + i + " verified when shouldn't",
                 !verifyModified(pubKey, "SHA224withDSA", MODIFIED_SIGNATURES[i]));
         }
-        isTrue("modified DSA sig verified when shouldn't",
-            !verifyModified(pubKey, "DSA", MODIFIED_SIGNATURES[MODIFIED_SIGNATURES.length - 1]));
+        for (int i = MODIFIED_SIGNATURES.length - SHA1_DSA_MODIFIED_COUNT; i != MODIFIED_SIGNATURES.length; i++)
+        {
+            isTrue("modified DSA sig " + i + " verified when shouldn't",
+                !verifyModified(pubKey, "DSA", MODIFIED_SIGNATURES[i]));
+        }
     }
 
     private boolean verifyModified(PublicKey pubKey, String algorithm, String sigHex)
