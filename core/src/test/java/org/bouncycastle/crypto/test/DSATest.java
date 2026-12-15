@@ -35,7 +35,7 @@ public class DSATest
 
     byte[] keyData = Hex.decode("b5014e4b60ef2ba8b6211b4062ba3224e0427dd3");
     
-    SecureRandom    keyRandom = new FixedSecureRandom(new byte[][] { keyData, keyData });
+    SecureRandom    keyRandom = new FixedSecureRandom(new byte[][] { keyData, keyData, Hex.decode("01020304") });
     
     BigInteger  pValue = new BigInteger("8df2a494492276aa3d25759bb06869cbeac0d83afb8d0cf7cbb8324f0d7882e5d0762fc5b7210eafc2e9adac32ab7aac49693dfbf83724c2ec0736ee31c80291", 16);
     BigInteger  qValue = new BigInteger("c773218c737ec8ee993b4f2ded30f48edace915f", 16);
@@ -99,10 +99,48 @@ public class DSATest
             fail("verification fails");
         }
 
+        testRandomizedK(pair, message, r, s);
+
         dsa2Test1();
         dsa2Test2();
         dsa2Test3();
         dsa2Test4();
+    }
+
+    /**
+     * The exponent used to calculate r must be blinded with a random multiple of q, drawn from
+     * the signer's random, so the time taken by modPow does not leak information about k.
+     * Adding a multiple of q to k must not change the signature.
+     */
+    private void testRandomizedK(AsymmetricCipherKeyPair pair, byte[] message, BigInteger r, BigInteger s)
+    {
+        byte[] randomizers = Hex.decode("00017f80ff");
+
+        for (int i = 0; i != randomizers.length; i++)
+        {
+            FixedSecureRandom kRandom = new FixedSecureRandom(new byte[][] { keyData, new byte[] { randomizers[i] } });
+
+            DSASigner dsa = new DSASigner();
+
+            dsa.init(true, new ParametersWithRandom(pair.getPrivate(), kRandom));
+
+            BigInteger[] sig = dsa.generateSignature(message);
+
+            if (!kRandom.isExhausted())
+            {
+                fail("k not randomized before modPow");
+            }
+
+            if (!r.equals(sig[0]))
+            {
+                fail("randomized r component wrong.", r, sig[0]);
+            }
+
+            if (!s.equals(sig[1]))
+            {
+                fail("randomized s component wrong.", s, sig[1]);
+            }
+        }
     }
 
     private void dsa2Test1()
@@ -182,7 +220,10 @@ public class DSATest
 
         DSASigner signer = new DSASigner();
 
-        signer.init(true, new ParametersWithRandom(kp.getPrivate(), new FixedSecureRandom(Hex.decode("349C55648DCF992F3F33E8026CFAC87C1D2BA075"))));
+        signer.init(true, new ParametersWithRandom(kp.getPrivate(), new FixedSecureRandom(
+            new byte[][] {
+                Hex.decode("349C55648DCF992F3F33E8026CFAC87C1D2BA075"),
+                Hex.decode("01020304") })));
 
         byte[] msg = Hex.decode("A9993E364706816ABA3E25717850C26C9CD0D89D");
 
@@ -299,7 +340,11 @@ public class DSATest
 
             DSASigner signer = new DSASigner();
 
-            signer.init(true, new ParametersWithRandom(kp.getPrivate(), new FixedSecureRandom(Hex.decode("735959CC4463B8B440E407EECA8A473BF6A6D1FE657546F67D401F05"))));
+            signer.init(true, new ParametersWithRandom(kp.getPrivate(), new FixedSecureRandom(
+                new byte[][] {
+                    Hex.decode("735959CC4463B8B440E407EECA8A473BF6A6D1FE657546F67D401F05"),
+                    Hex.decode("01020304")
+                })));
 
             byte[] msg = Hex.decode("23097D223405D8228642A477BDA255B32AADBCE4BDA0B3F7E36C9DA7");
 
@@ -415,7 +460,11 @@ public class DSATest
 
         DSASigner signer = new DSASigner();
 
-        signer.init(true, new ParametersWithRandom(kp.getPrivate(), new FixedSecureRandom(Hex.decode("0CAF2EF547EC49C4F3A6FE6DF4223A174D01F2C115D49A6F73437C29A2A8458C"))));
+        signer.init(true, new ParametersWithRandom(kp.getPrivate(), new FixedSecureRandom(
+            new byte[][] {
+                Hex.decode("0CAF2EF547EC49C4F3A6FE6DF4223A174D01F2C115D49A6F73437C29A2A8458C"),
+                Hex.decode("01020304")
+            })));
 
         byte[] msg = Hex.decode("BA7816BF8F01CFEA414140DE5DAE2223B00361A396177A9CB410FF61F20015AD");
 
@@ -546,7 +595,10 @@ public class DSATest
 
         DSASigner signer = new DSASigner();
 
-        signer.init(true, new ParametersWithRandom(kp.getPrivate(), new FixedSecureRandom(Hex.decode("A6902C1E6E3943C5628061588A8B007BCCEA91DBF12915483F04B24AB0678BEE"))));
+        signer.init(true, new ParametersWithRandom(kp.getPrivate(), new FixedSecureRandom(
+            new byte[][]
+                { Hex.decode("A6902C1E6E3943C5628061588A8B007BCCEA91DBF12915483F04B24AB0678BEE"),
+                  Hex.decode("01020304") })));
 
         byte[] msg = Hex.decode("BA7816BF8F01CFEA414140DE5DAE2223B00361A396177A9CB410FF61F20015AD");
 
