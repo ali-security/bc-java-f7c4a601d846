@@ -1,5 +1,9 @@
 package org.bouncycastle.jcajce.provider.symmetric.util;
 
+import java.security.AccessControlException;
+import java.security.AccessController;
+import java.security.InvalidAlgorithmParameterException;
+import java.security.PrivilegedAction;
 import java.security.spec.AlgorithmParameterSpec;
 
 import javax.crypto.spec.PBEKeySpec;
@@ -47,6 +51,14 @@ public interface PBE
      */
     static class Util
     {
+        /**
+         * Upper bound on the PBE iteration count honoured by the legacy PBES1 (PKCS#5 scheme 1) and
+         * PKCS#12 PBE families: every Cipher, Mac and SecretKeyFactory derivation. Default 10,000,000.
+         */
+        private static final String PBE_MAX_ITERATION_COUNT = "org.bouncycastle.pbe.max_iteration_count";
+
+        private static final int DEFAULT_MAX_ITERATION_COUNT = 10000000;
+
         static private PBEParametersGenerator makePBEGenerator(
             int                     type,
             int                     hash)
@@ -137,6 +149,88 @@ public interface PBE
         }
 
         /**
+         * Check an iteration count before it drives a derivation. The count usually arrives in an
+         * unauthenticated parameters field (PBES1, PKCS#12 PBE) and the KDF runs before anything can be
+         * verified, so an unbounded count is a CPU-exhaustion vector; the bound is
+         * org.bouncycastle.pbe.max_iteration_count (default 10,000,000), as for PBKDF2.
+         *
+         * @param iterationCount the iteration count to check.
+         * @return null if the count is acceptable, otherwise the reason it is not.
+         */
+        static String checkIterationCount(int iterationCount)
+        {
+            if (iterationCount < 0)
+            {
+                return "negative iteration count (" + iterationCount + ")";
+            }
+
+            int maxIT = getMaxIterationCount();
+            if (iterationCount > maxIT)
+            {
+                return "iteration count (" + iterationCount + ") greater than " + maxIT;
+            }
+
+            return null;
+        }
+
+        /**
+         * Check the iteration count of a PBEParameterSpec before a Cipher or Mac derives from it.
+         *
+         * @param spec the parameter spec; anything other than a PBEParameterSpec is ignored.
+         * @throws InvalidAlgorithmParameterException if the iteration count is out of range.
+         */
+        static void checkIterationCount(AlgorithmParameterSpec spec)
+            throws InvalidAlgorithmParameterException
+        {
+            if (spec instanceof PBEParameterSpec)
+            {
+                String problem = checkIterationCount(((PBEParameterSpec)spec).getIterationCount());
+                if (problem != null)
+                {
+                    throw new InvalidAlgorithmParameterException(problem);
+                }
+            }
+        }
+
+        private static void validateIterationCount(int iterationCount)
+        {
+            String problem = checkIterationCount(iterationCount);
+            if (problem != null)
+            {
+                throw new IllegalArgumentException(problem);
+            }
+        }
+
+        /**
+         * Return the value of PBE_MAX_ITERATION_COUNT, or the default if the property is not set or not readable.
+         */
+        private static int getMaxIterationCount()
+        {
+            try
+            {
+                // required if security manager has been installed.
+                String value = (String)AccessController.doPrivileged(new PrivilegedAction()
+                {
+                    public Object run()
+                    {
+                        return System.getProperty(PBE_MAX_ITERATION_COUNT);
+                    }
+                });
+
+                if (value != null)
+                {
+                    return Integer.parseInt(value.trim());
+                }
+            }
+            catch (AccessControlException e)
+            {
+                // fall through to the default
+            }
+
+            return DEFAULT_MAX_ITERATION_COUNT;
+        }
+
+        /**
          * construct a key and iv (if necessary) suitable for use with a 
          * Cipher.
          */
@@ -151,6 +245,8 @@ public interface PBE
             }
     
             PBEParameterSpec        pbeParam = (PBEParameterSpec)spec;
+            validateIterationCount(pbeParam.getIterationCount());
+
             PBEParametersGenerator  generator = makePBEGenerator(pbeKey.getType(), pbeKey.getDigest());
             byte[]                  key = pbeKey.getEncoded();
             CipherParameters        param;
@@ -210,6 +306,8 @@ public interface PBE
             }
     
             PBEParameterSpec        pbeParam = (PBEParameterSpec)spec;
+            validateIterationCount(pbeParam.getIterationCount());
+
             PBEParametersGenerator  generator = makePBEGenerator(pbeKey.getType(), pbeKey.getDigest());
             byte[]                  key = pbeKey.getEncoded();
             CipherParameters        param;
@@ -242,6 +340,8 @@ public interface PBE
             int keySize,
             int ivSize)
         {    
+            validateIterationCount(keySpec.getIterationCount());
+
             PBEParametersGenerator  generator = makePBEGenerator(type, hash);
             byte[]                  key;
             CipherParameters        param;
@@ -279,6 +379,8 @@ public interface PBE
             int hash,
             int keySize)
         {
+            validateIterationCount(keySpec.getIterationCount());
+
             PBEParametersGenerator  generator = makePBEGenerator(type, hash);
             byte[]                  key;
             CipherParameters        param;
